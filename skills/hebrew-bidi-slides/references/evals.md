@@ -10,7 +10,8 @@
 
 ```bash
 S="$HOME/.claude/skills/hebrew-bidi-slides/scripts"
-python3 "$S/bidi_lint.py" "$S/fixtures/bad.html"   # expect 19 findings, exit 1 (R1×2, R2×2, R4×8, R5×3, R6, R7×2, R11)
+python3 "$S/bidi_lint.py" "$S/fixtures/bad.html"   # expect 13 findings, exit 1 (R1×2, R2×2, R5×3, R6, R7×2, R11, R12×2)
+python3 "$S/bidi_lint.py" --strip-dir "$S/fixtures/bad.html"   # expect 23 (the same plus R4×10)
 python3 "$S/bidi_lint.py" "$S/fixtures/good.html"  # expect 0 findings, exit 0
-python3 "$S/bidi_lint.py" "$S/fixtures/deck.pptx"  # expect R9, R2, R5 and R4×3, exit 1
+python3 "$S/bidi_lint.py" "$S/fixtures/deck.pptx"  # expect 3 findings: R9, R2, R5, exit 1
 ```
