@@ -2,9 +2,9 @@
 name: hebrew-bidi-slides
 description: "Rules and a lint script for Hebrew right-to-left slides and documents whose lines mix Hebrew with English words, numbers, formulas, complexities, URLs or code. Use when writing or reviewing a Hebrew deck (Claude Slides artifact, HTML slides, .pptx) or any RTL page where English/number runs reorder, punctuation jumps to the wrong side, a prefix like ב-GitHub splits across lines, or a formula such as O((V+E) log V) renders scrambled."
 metadata:
-  version: "1.3.1"
+  version: "1.4.0"
   requires: "binary:python3"
-  core_max_lines: "120"
+  core_max_lines: "112"
 ---
 
 # Hebrew bidi in slides
@@ -35,14 +35,14 @@ islands, never by reordering text by hand.
    line). Wrap the island in the text itself:
    - `U+2066 LRI` … `U+2069 PDI` around an LTR island (survives HTML,
      Slides, copy-paste).
-   - **Every Hebrew paragraph, heading, cell or item: wrap its whole text
-     in `U+202B RLE` … `U+202C PDF`.** Claude Slides (and other engines
-     that drop `dir`) lay text out left-to-right: a sentence-final `hubs.`
-     jumps to the start and a final `?` lands on the wrong side.
-     `dir="rtl"`, CSS `direction` and a trailing RLM do NOT fix it there
-     (tested in the Slides viewer, 2026-12-07); the RLE…PDF wrap does, and
-     keeps the wording. Lint rule R4 enforces it. Never reword to dodge a
-     bidi bug.
+   - **Only for a renderer that drops `dir`:** wrap the whole Hebrew text
+     in `U+202B RLE` … `U+202C PDF`, never RLI…PDI (it pulled the line off
+     the right edge). Claude Slides needed the wrap on 2026-12-07 and no
+     longer did on 2026-12-16. Test one line in the target first; lint with
+     `--strip-dir` to enforce the wrap (R4). Never reword to dodge a bug.
+   - Open in Claude Slides (seen 2026-12-16): `O((V+E) log V)` and `-5%`
+     inside a Hebrew line rendered wrong even with LRI…PDI. Check those by
+     eye; a formula in its own `dir="ltr"` box is the safer layout.
    - For .pptx check isolates in real PowerPoint; if they misbehave fall
      back to `LRM` (U+200E) / `RLM` (U+200F) at island edges.
 5. **Prefix + English never splits.** `ב-hubs`, `ו-PageRank`, `ה-Colab`
@@ -67,22 +67,34 @@ islands, never by reordering text by hand.
    PowerPoint or Keynote.
 10. **SVG labels**: never `<text>` in an SVG for Hebrew; put real `<p>`
     labels over it (fonts and bidi both break inside the image).
-11. **Layout order is right-to-left too.** Item 1 of any side-by-side
-    group (cards, stats, steps, pills, a route diagram) sits on the RIGHT.
-    Claude Slides ignores `direction` for layout, so set the section's
-    CSS `direction:ltr` (text direction comes from rule 4) and write:
-    flex rows `flex-direction:row-reverse`; grids with explicit
-    `grid-column`/`grid-row` per item (col 3,2,1 then next row); tables
-    with each row's cells in reverse order; arrows pointing left
-    (`head-start`). Slides still packs a `row-reverse` row from the LEFT:
-    when its items don't fill the width (badge + title, pills), give the
-    text item `flex:1` or end the row with `<div style="flex:1"></div>`.
-    Lint R11 flags flex rows and auto-placed grids; check tables and
-    packing by eye in the viewer.
+11. **Layout order follows `dir="rtl"`.** Item 1 of a side-by-side group
+    (cards, steps, pills, table columns) sits on the RIGHT. Put `dir="rtl"`
+    on the container and keep normal source order: plain flex rows, grids
+    and tables. Do not add `row-reverse`, `direction:ltr` or reversed
+    cells: that old workaround now puts step 1 on the LEFT in Claude
+    Slides (seen 2026-12-16). Lint R11 flags it. Arrows point left.
+12. **One expression, one island.** Neighbouring LTR pieces joined by a
+    relation (`A`, `≤p`, `B`) go inside a single `<span dir="ltr">`.
+    Isolated one by one they render in reverse order and the meaning flips.
+    Keep the full stop with the formula in a `white-space:nowrap` span. In
+    MathML use `\mathrm`, not `\text`, for operands. Lint R12.
+
+Rules that name a viewer carry the date they were seen. Older than about a
+month, or a render that disagrees: re-test one slide before relying on them.
+
+## Hebrew on GitHub (README, INSTALL)
+
+- Inline code that starts or ends with punctuation (`-SkipDocker`,
+  `<name>`): write `<code dir="ltr">…</code>`; backticks garble it.
+- Commands go in fenced blocks, not in running text.
+- Start the first item of every list with a Hebrew word, or the whole list
+  lays out left to right.
+- Check GitHub's own render: `gh api repos/<owner>/<repo>/contents/<file>
+  -H "Accept: application/vnd.github.html"`, open the result, look at it.
 
 ## Workflow
 
-1. Write with rules 1–11.
+1. Write with rules 1–12.
 2. Run the lint on the files (HTML slides, a folder, or a .pptx):
    ```bash
    python3 "$HOME/.claude/skills/hebrew-bidi-slides/scripts/bidi_lint.py" <file-or-dir> [...]

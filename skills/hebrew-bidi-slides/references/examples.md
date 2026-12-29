@@ -13,6 +13,9 @@ Load when a lint finding or a rendered slide needs a concrete fix pattern.
 | URL in a Hebrew footer | `מקור: openflights.org/data · נכון ל-2014` | `מקור: <span dir="ltr">openflights.org/data</span> · נכון ל־2014` | 2 |
 | Year range flips | `סמסטר א׳ · 2026/7` | `שנת הלימודים תשפ״ז` (or isolate `2026/7`) | 7 |
 | English citation in an RTL card | `<p>Albert et al. (2000). … <i>Nature</i> 406.</p>` | `<p dir="ltr" style="text-align:right">…</p>` | 3 |
+| Relation between pieces reads backwards | `<code>A</code> <span dir="ltr">≤p</span> <code>B</code>` | `<span dir="ltr"><code>A</code> ≤p <code>B</code></span>` | 12 |
+| Step 1 sits on the left | `direction:ltr` + `flex-direction:row-reverse` | `dir="rtl"` on the container, plain flex row | 11 |
+| Flag garbled in a GitHub README | `` `-SkipDocker` `` | `<code dir="ltr">-SkipDocker</code>` | GitHub section |
 | Heading that starts with English | `<h2>OpenFlights — מאגר נתיבים</h2>` | `<h2>מאגר OpenFlights</h2>` (start with Hebrew) | 1 |
 
 ## Why markup alone is not enough in decks

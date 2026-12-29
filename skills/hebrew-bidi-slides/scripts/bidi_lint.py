@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """bidi_lint.py — flag bidi hazards in Hebrew (RTL) slides and pages.
 
-Usage: python3 bidi_lint.py <file-or-dir> [...]
+Usage: python3 bidi_lint.py [--strip-dir] <file-or-dir> [...]
 Reads .html/.htm files and .pptx decks (directories are searched recursively).
 Prints one line per finding and exits 1 if any were found, 0 if clean.
 
 Rule numbers match SKILL.md:
   R1  dir="auto" block whose first strong character is not Hebrew; or Hebrew file with no dir="rtl" attribute
-  R4  Hebrew block whose text is not wrapped in RLE…PDF (U+202B…U+202C)
-  R11 Hebrew file: side-by-side layout (flex row / auto-placed grid) left in LTR order
+  R4  (only with --strip-dir) Hebrew block not wrapped in RLE…PDF (U+202B…U+202C)
+  R11 Hebrew file: row-reverse / direction:ltr layout workaround, which reverses the order under dir="rtl"
+  R12 LTR pieces joined by a relation but isolated one by one
   R2  formula / URL / email inside Hebrew text, not isolated
   R5  Hebrew prefix + hyphen + Latin/digit (splits at line end)
   R6  list of 3+ English terms inside Hebrew text, not isolated
@@ -46,14 +47,22 @@ CHECKS = [
 ]
 
 
+STRIP_DIR = False  # --strip-dir: the target renderer ignores dir, so R4 applies
+REL = r"(?:<=|>=|[=<>≤≥≠≈≡∈∉⊂⊆⊢→←⇒⇐⇔↔+×·*/−-])"
+REL_ONLY = re.compile(rf"\s*{REL}\s*\w{{0,3}}\s*$")  # an isolated piece holding only a relation, e.g. ≤p
+R12_FIX = 'one expression: put all its pieces in a single <span dir="ltr">…</span>'
+
+
 def check_text(text, where, out, notes=False):
     """Run the inline checks on one block's non-isolated text."""
     if not HEB.search(text.replace(OBJ, "")):
         return
     tag = " [notes]" if notes else ""
-    if not notes and not text.lstrip().startswith("\u202B"):
+    if STRIP_DIR and not notes and not text.lstrip().startswith("\u202B"):
         out.append(f"{where}{tag} R4 «{text[:24]}…» → Hebrew block: wrap its whole text in "
-                   "RLE…PDF (U+202B…U+202C); renderers that ignore dir (Claude Slides) lay it out LTR")
+                   "RLE…PDF (U+202B…U+202C); renderers that ignore dir lay it out LTR")
+    for m in re.finditer(rf"{OBJ}\s*{REL}\w{{0,3}}\s*{OBJ}", text):
+        out.append(f"{where}{tag} R12 «{m.group(0).replace(OBJ, '…')}» → {R12_FIX}")
     spans = []  # report each stretch of text once (first, most specific rule wins)
     for rule, rx, fix in CHECKS:
         for m in rx.finditer(text):
@@ -102,7 +111,9 @@ class Lint(HTMLParser):
             sec = next((i for i in reversed(self.ids)), "")
             label = f"{self.fname}:{sec + ' ' if sec else ''}<{tag}>"
             notes = tag == "aside" or any(s[0] == "aside" for s in self.stack)
-            self.blocks.append([label, [], d == "auto", notes, iso])
+            self.blocks.append([label, [], d == "auto", notes, iso, []])
+        if iso and not is_block and self.blocks and not self._isolated():
+            self.blocks[-1][5].append("")  # a new top-level isolated piece
         self.stack.append((tag, iso, is_block, label))
         if iso and self.blocks and not is_block and self.blocks[-1][1][-1:] != [OBJ]:
             self.blocks[-1][1].append(OBJ)
@@ -124,15 +135,18 @@ class Lint(HTMLParser):
             return
         blk = self.blocks[-1]
         if self._isolated() or blk[4]:
+            if blk[5] and blk[5][-1] is not None:
+                blk[5][-1] += data
             if blk[1][-1:] != [OBJ]:
                 blk[1].append(OBJ)
         else:
             blk[1].append(data)
+            blk[5].append(None)  # plain text separates pieces
 
     def _flush(self):
         if not self.blocks:
             return
-        label, parts, auto, notes, iso = self.blocks.pop()
+        label, parts, auto, notes, iso, seq = self.blocks.pop()
         if iso:
             return
         text = re.sub(r"\s+", " ", ISOLATE.sub(OBJ, "".join(parts))).strip()
@@ -141,6 +155,10 @@ class Lint(HTMLParser):
             first = STRONG.search(text)
             if first and not HEB.match(first.group(0)) and HEB.search(text):
                 self.out.append(f"{label} R1 «{text[:40]}…» → dir=\"auto\" picks LTR here: set dir=\"rtl\" explicitly")
+        if HEB.search(text):
+            for left, mid, right in zip(seq, seq[1:], seq[2:]):
+                if left and right and mid and REL_ONLY.match(mid):
+                    self.out.append(f"{label} R12 «{left.strip()} {mid.strip()} {right.strip()}» → {R12_FIX}")
         check_text(text, label, self.out, notes)
 
 
@@ -152,13 +170,9 @@ def lint_html(path, out):
         p._flush()
     if p.saw_heb:
         raw = Path(path).read_text(encoding="utf-8", errors="replace")
-        for m in re.finditer(r'style="([^"]*display:\s*flex[^"]*)"', raw):
-            st = m.group(1)
-            if not re.search(r"flex-direction:\s*(column|row-reverse)", st):
-                out.append(f"{path} R11 «{st[:50]}» → flex row in a Hebrew slide: add flex-direction:row-reverse "
-                           "(Slides lays boxes out left-to-right whatever direction says)")
-        if "grid-template-columns" in raw and "grid-column" not in raw:
-            out.append(f"{path} R11 grid with auto placement → place items right-to-left with grid-column/grid-row")
+        for m in re.finditer(r"flex-direction:\s*row-reverse|(?<![\w-])direction:\s*ltr", raw):
+            out.append(f"{path} R11 «{m.group(0)}» → old Slides workaround: under dir=\"rtl\" it reverses the order; "
+                       "remove it and keep normal source order")
     if p.saw_heb and not p.saw_rtl:
         out.append(f"{path} R1 Hebrew text but no dir=\"rtl\" attribute → put dir=\"rtl\" on the slide/section "
                    "(CSS direction alone is not carried by every renderer or export)")
@@ -190,6 +204,9 @@ def lint_pptx(path, out):
 
 
 def main(argv):
+    global STRIP_DIR
+    STRIP_DIR = "--strip-dir" in argv
+    argv = [a for a in argv if a != "--strip-dir"]
     if not argv:
         print(__doc__)
         return 2
